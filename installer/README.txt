@@ -3,7 +3,7 @@
 INSTALL
 1. Extract the zip to a folder. Do not run it from inside the zip.
 2. Close Excel.
-3. Double-click Install.bat. Administrator rights are not needed.
+3. Double-click Install.bat. Do not use "Run as administrator".
    If Windows shows "Windows protected your PC": More info > Run anyway.
 4. Open Excel. The ribbon has a new "Sibling Sheets" tab.
 To remove it: Uninstall.bat

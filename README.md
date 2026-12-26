@@ -30,7 +30,7 @@ Sibling Sheets recognizes a cell by what it is, not where it is: the label next 
 You need Windows 10 or 11, desktop Excel and .NET Framework 4.7.2 or later (included in up-to-date Windows).
 
 1. Download the zip from [Releases](../../releases) and extract it.
-2. Close Excel and double-click `Install.bat`. Administrator rights are not needed.
+2. Close Excel and double-click `Install.bat`. Do not use "Run as administrator".
 3. Open Excel. The ribbon has a new **Sibling Sheets** tab.
 
 The add-in is not code signed, so Windows may show a warning. To remove it, run `Uninstall.bat`.
@@ -43,6 +43,7 @@ The interface is in English. Labels in your workbooks can be in any language. Ma
 
 - Only `.xlsx` files are changed. `.xls`, `.xlsm`, `.xlsb` and password-protected files are listed with the reason.
 - One number per run.
+- The add-in is installed for one user, so it does not load when Excel runs as administrator or when User Account Control is turned off.
 - Links made with `INDIRECT`, `OFFSET` or table references cannot be fully traced.
 - The add-in shows differences. It does not tell you that a calculation is correct or a structure is safe. Checking the results is your responsibility.
 

@@ -10,8 +10,8 @@ jobs:
     env:
       PYTHONUTF8: 1
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: pip install openpyxl
@@ -26,15 +26,28 @@ jobs:
           Copy-Item installer/*.bat, installer/README.txt, LICENSE $p
           Copy-Item installer/install.ps1, src/bin/Release/net472/SiblingSheets.dll "$p/app"
           Copy-Item samples "$p/Samples" -Recurse
-      - name: Install and uninstall on Windows (without Excel)
+      - name: Installer refuses to run as administrator
         shell: powershell
         run: |
           & 'out/Sibling Sheets/app/install.ps1' -SkipExcelCheck
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          & 'out/Sibling Sheets/app/install.ps1' -Uninstall
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          if (Test-Path 'HKCU:\Software\Microsoft\Office\Excel\Addins\SiblingSheets.AddIn') { throw 'Uninstall left the add-in registered' }
-      - uses: actions/upload-artifact@v4
+          if ($LASTEXITCODE -ne 1) { throw 'The installer should stop when it runs as administrator' }
+          exit 0
+      - name: Install and uninstall as a normal user (without Excel)
+        shell: powershell
+        run: |
+          # The runner is always elevated. A copy of cmd.exe labeled medium integrity starts its children like a normal user.
+          $cmd = "$env:RUNNER_TEMP\cmd-medium.exe"
+          Copy-Item "$env:SystemRoot\System32\cmd.exe" $cmd
+          icacls $cmd /setintegritylevel Medium
+          $script = (Resolve-Path 'out/Sibling Sheets/app/install.ps1').Path
+          $key = 'HKCU:\Software\Microsoft\Office\Excel\Addins\SiblingSheets.AddIn'
+          & $cmd /d /c powershell -NoProfile -ExecutionPolicy Bypass -File $script -SkipExcelCheck
+          if ($LASTEXITCODE -ne 0) { throw "Install failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path $key)) { throw 'Install did not register the add-in' }
+          & $cmd /d /c powershell -NoProfile -ExecutionPolicy Bypass -File $script -Uninstall
+          if ($LASTEXITCODE -ne 0) { throw "Uninstall failed with exit code $LASTEXITCODE" }
+          if (Test-Path $key) { throw 'Uninstall left the add-in registered' }
+      - uses: actions/upload-artifact@v7
         with:
           name: Sibling-Sheets
           path: out

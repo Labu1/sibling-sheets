@@ -23,6 +23,12 @@ try {
         Write-Host 'If you already closed it, end the remaining EXCEL.EXE in Task Manager.'
         exit 1
     }
+    # Programs that run as administrator ignore add-ins registered for one user (S-1-16-12288: high integrity, S-1-16-16384: system)
+    if (-not $Uninstall -and (& "$env:SystemRoot\System32\whoami.exe" /groups | Select-String 'S-1-16-(12288|16384)')) {
+        Write-Host 'This window is running as administrator, and add-ins installed that way do not load.' -ForegroundColor Yellow
+        Write-Host 'Close it and double-click Install.bat normally. Do not run Excel as administrator either.'
+        exit 1
+    }
     foreach ($k in $keys) { $hkcu.DeleteSubKeyTree($k, $false) }
     $old = Join-Path $env:LOCALAPPDATA 'KardesDosyalar'
     if (Test-Path $old) { Remove-Item $old -Recurse -Force }
