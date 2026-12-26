@@ -2,7 +2,7 @@
 
 An Excel add-in that changes one number safely across hundreds of similar workbooks.
 
-> **Status: beta.** Matching and copy checking pass automated tests, but the add-in has not been tested enough inside desktop Excel yet. Try it on the `Samples` folder first, and check the results yourself before you rely on them.
+> **Status: beta.** The full flow works in 64-bit desktop Excel on one Windows 11 computer with the files in `Samples`. It has not been tried on other computers, in 32-bit Excel or on many real workbooks yet, so check the results yourself before you rely on them.
 
 ![Review screen](docs/review.png)
 

@@ -11,7 +11,7 @@ using System.Windows.Forms;
 namespace SiblingSheets
 {
     public class Selection { public string BookPath, ReadPath, BookName, Sheet; public int Row, Column; }
-    public interface IExcelLink { Selection GetSelection(); ICalculator Calculator(); }
+    public interface IExcelLink { Selection GetSelection(); ICalculator Calculator(); void OpenWorkbook(string path); }
 
     public class MainForm : Form
     {
@@ -82,7 +82,9 @@ namespace SiblingSheets
         static Button MakeButton(string t, EventHandler e, bool primary = false)
         {
             var b = new Button { Text = t, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 3, 10, 3), Margin = new Padding(0, 0, 8, 0), FlatStyle = FlatStyle.Flat, BackColor = primary ? Accent : Color.White, ForeColor = primary ? Color.White : Color.Black, UseVisualStyleBackColor = false };
-            b.FlatAppearance.BorderColor = primary ? Accent : Color.Silver; b.Click += e; return b;
+            b.FlatAppearance.BorderColor = primary ? Accent : Color.Silver; b.Click += e;
+            if (primary) b.EnabledChanged += (s, a) => { b.BackColor = b.FlatAppearance.BorderColor = b.Enabled ? Accent : Color.Gainsboro; };
+            return b;
         }
         static Label Heading(string t) { return new Label { Text = t, AutoSize = true, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), ForeColor = Accent, Margin = new Padding(0, 10, 0, 4) }; }
         static FlowLayoutPanel Line(params Control[] c)
@@ -102,7 +104,7 @@ namespace SiblingSheets
         void ShowStep(int n)
         {
             p1.Visible = n == 1; p2.Visible = n == 2; p3.Visible = n == 3;
-            steps.Text = string.Join("     ", new[] { "1  What changes", "2  Review", "3  Results" }.Select((a, i) => i + 1 == n ? "►  " + a : a).ToArray());
+            steps.Text = string.Join("     ", new[] { "1  What changes", "2  Review", "3  Results" }.Select((a, i) => i + 1 == n ? "→  " + a : a).ToArray());
             if (n == 1) statusText.Text = "Original files are never modified. Changes are written only to copies.";
         }
         void Notify(string m) { MessageBox.Show(this, m, Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
@@ -249,13 +251,16 @@ namespace SiblingSheets
             Put(t, Line(new Label { Text = "Show:", AutoSize = true }, filterBox, approveAllButton));
             split = new SplitContainer { Dock = DockStyle.Fill, Size = new Size(1080, 480), SplitterDistance = 430, SplitterWidth = 8 };
             Column(fileGrid, "file", "File", 150, false, true); Column(fileGrid, "status", "Status", 95); Column(fileGrid, "score", "Score", 48); Column(fileGrid, "decision", "Decision", 80);
-            fileGrid.SelectionChanged += (s, a) => { if (!loading) ShowCandidates(); }; split.Panel1.Controls.Add(fileGrid);
+            // Windows raises SelectionChanged before CurrentRow moves, so the selected row is used and both events are watched.
+            EventHandler fileMoved = (s, a) => { if (!loading && Picked<FileMatch>(fileGrid) != shown) ShowCandidates(); };
+            fileGrid.SelectionChanged += fileMoved; fileGrid.CurrentCellChanged += fileMoved; split.Panel1.Controls.Add(fileGrid);
             var right = Stack(split.Panel2);
             candidateTitle.AutoSize = true; candidateTitle.MaximumSize = new Size(620, 0); candidateTitle.Margin = new Padding(0, 0, 0, 6); Put(right, candidateTitle);
             candidateGrid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "tick", HeaderText = "Write", Width = 42 });
             Column(candidateGrid, "cell", "Cell", 105); Column(candidateGrid, "label", "Label", 130, false, true); Column(candidateGrid, "old", "Current", 80); Column(candidateGrid, "new", "New value", 85, true); Column(candidateGrid, "score", "Score", 48);
             candidateGrid.CurrentCellDirtyStateChanged += (s, a) => { if (candidateGrid.CurrentCell is DataGridViewCheckBoxCell && candidateGrid.IsCurrentCellDirty) candidateGrid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            candidateGrid.SelectionChanged += (s, a) => { if (!loading) ShowPreview(); };
+            EventHandler candidateMoved = (s, a) => { if (!loading && Picked<Candidate>(candidateGrid) != previewed) ShowPreview(); };
+            candidateGrid.SelectionChanged += candidateMoved; candidateGrid.CurrentCellChanged += candidateMoved;
             Put(right, candidateGrid, true, 38);
             var pair = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0, 6, 0, 0) }; pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); pair.RowStyles.Add(new RowStyle(SizeType.AutoSize)); pair.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             exampleTitle.AutoSize = targetTitle.AutoSize = true; pair.Controls.Add(exampleTitle, 0, 0); pair.Controls.Add(targetTitle, 1, 0); pair.Controls.Add(exampleGrid, 0, 1); pair.Controls.Add(targetGrid, 1, 1);
@@ -300,11 +305,16 @@ namespace SiblingSheets
             summary.Text = job.Files.Count + " files:   " + n(Status.Strong) + " strong,   " + n(Status.Unsure) + " unsure,   " + n(Status.NotFound) + " not found,   " + n(Status.AlreadyNew) + " already new,   " + n(Status.Skipped) + " cannot be processed";
             approveAllButton.Text = "Approve all strong matches (" + strongLeft + ")"; approveAllButton.Enabled = strongLeft > 0; applyButton.Text = "Create copies (" + prefix + " files)"; applyButton.Enabled = prefix > 0;
         }
-        FileMatch Selected { get { return fileGrid.CurrentRow == null ? null : (FileMatch)fileGrid.CurrentRow.Tag; } }
+        static T Picked<T>(DataGridView g) where T : class
+        {
+            var row = g.SelectedRows.Count > 0 ? g.SelectedRows[0] : g.CurrentRow; return row == null ? null : (T)row.Tag;
+        }
+        // What the right side shows. Buttons act on these, never on a selection that is not visible yet.
+        FileMatch shown; Candidate previewed;
 
         void ShowCandidates()
         {
-            loading = true; candidateGrid.Rows.Clear(); targetGrid.Columns.Clear(); targetTitle.Text = ""; var d = Selected;
+            loading = true; candidateGrid.Rows.Clear(); targetGrid.Columns.Clear(); targetTitle.Text = ""; var d = shown = Picked<FileMatch>(fileGrid);
             candidateTitle.Text = d == null ? "No files in this list." : d.RelativePath + "\n" + d.Note;
             approveButton.Enabled = skipButton.Enabled = addButton.Enabled = manualAddress.Enabled = d != null && d.Status != Status.Skipped;
             if (d != null)
@@ -320,8 +330,7 @@ namespace SiblingSheets
         string previewPath; Book previewBook;
         void ShowPreview()
         {
-            var d = Selected; if (d == null || candidateGrid.CurrentRow == null) { targetGrid.Columns.Clear(); targetTitle.Text = ""; return; }
-            var a = (Candidate)candidateGrid.CurrentRow.Tag;
+            var d = shown; var a = previewed = d == null ? null : Picked<Candidate>(candidateGrid); if (a == null) { targetGrid.Columns.Clear(); targetTitle.Text = ""; return; }
             try
             {
                 if (previewPath != d.FilePath) { previewBook = Book.Read(d.FilePath); previewPath = d.FilePath; }
@@ -351,10 +360,10 @@ namespace SiblingSheets
         {
             candidateGrid.EndEdit(); var ticked = new List<Candidate>();
             foreach (DataGridViewRow r in candidateGrid.Rows) if (Equals(r.Cells["tick"].Value, true)) ticked.Add((Candidate)r.Tag);
-            var name = Selected.Candidates;
+            var name = shown.Candidates;
             if (ticked.Count == 0 && name.Count > 1 && name[1].Score >= Matcher.AskLimit && name[0].Score - name[1].Score < Matcher.CloseGap && name[0].Score < 100)
             { Notify("This file has more than one close candidate. Tick the cells to change in the \"Write\" column. You can tick more than one."); return false; }
-            if (ticked.Count == 0 && useHighlighted && candidateGrid.CurrentRow != null) ticked.Add((Candidate)candidateGrid.CurrentRow.Tag);
+            if (ticked.Count == 0 && useHighlighted && previewed != null) ticked.Add(previewed);
             if (ticked.Count == 0) { Notify("There is no cell to approve. Add the right cell by address or skip the file."); return false; }
             foreach (DataGridViewRow r in candidateGrid.Rows)
             {
@@ -362,18 +371,18 @@ namespace SiblingSheets
                 try { a.NewValue = Util.ParseNumber(Convert.ToString(r.Cells["new"].Value), a.Identity.UnitKey == "%format"); }
                 catch (FormatException e) { Notify(a.Cell.FullAddress + ": " + e.Message); return false; }
             }
-            foreach (var a in Selected.Candidates) a.Selected = ticked.Contains(a);
+            foreach (var a in shown.Candidates) a.Selected = ticked.Contains(a);
             return true;
         }
-        void Approve() { if (Selected == null || !ReadTicks(true)) return; Selected.Decided = true; NextFile(); }
-        void SkipFile() { if (Selected == null) return; foreach (var a in Selected.Candidates) a.Selected = false; Selected.Decided = true; NextFile(); }
+        void Approve() { if (shown == null || !ReadTicks(true)) return; shown.Decided = true; NextFile(); }
+        void SkipFile() { if (shown == null) return; foreach (var a in shown.Candidates) a.Selected = false; shown.Decided = true; NextFile(); }
         void NextFile()
         {
-            PaintRow(fileGrid.CurrentRow); Summarize(); int i = fileGrid.CurrentRow.Index;
+            var current = fileGrid.Rows.Cast<DataGridViewRow>().First(x => x.Tag == shown); PaintRow(current); Summarize(); int i = current.Index;
             for (int k = 1; k < fileGrid.Rows.Count; k++)
             {
                 var r = fileGrid.Rows[(i + k) % fileGrid.Rows.Count]; var d = (FileMatch)r.Tag;
-                if (!d.Decided && !d.Approved && (d.Status == Status.Unsure || d.Status == Status.Strong)) { fileGrid.CurrentCell = r.Cells[0]; return; }
+                if (!d.Decided && !d.Approved && (d.Status == Status.Unsure || d.Status == Status.Strong)) { fileGrid.CurrentCell = r.Cells[0]; if (shown != d) ShowCandidates(); return; }
             }
             ShowCandidates(); statusText.Text = "No files in this list are waiting for a decision.";
         }
@@ -385,7 +394,7 @@ namespace SiblingSheets
         }
         void AddByAddress()
         {
-            var d = Selected; if (d == null) return;
+            var d = shown; if (d == null) return;
             try
             {
                 var k = Book.Read(d.FilePath); var y = manualAddress.Text.Trim(); int u = y.LastIndexOf('!');
@@ -415,9 +424,9 @@ namespace SiblingSheets
         void BuildStep3()
         {
             var t = Stack(p3); reportSummary.AutoSize = true; reportSummary.MaximumSize = new Size(1060, 0); reportSummary.Font = new Font(Font.FontFamily, 10.5f); reportSummary.Margin = new Padding(0, 0, 0, 8); Put(t, reportSummary);
-            Column(reportGrid, "d", "File", 200, false, true); Column(reportGrid, "s", "Result", 170); Column(reportGrid, "e", "Old", 90); Column(reportGrid, "y", "New", 90); Column(reportGrid, "f", "Change", 85); Column(reportGrid, "p", "Change %", 65); Column(reportGrid, "k", "Status", 150); Column(reportGrid, "n", "Note", 170);
+            Column(reportGrid, "d", "File", 200, false, true); Column(reportGrid, "s", "Result", 170); Column(reportGrid, "e", "Old", 90); Column(reportGrid, "y", "New", 90); Column(reportGrid, "f", "Change", 85); Column(reportGrid, "p", "Change %", 80); Column(reportGrid, "k", "Status", 150); Column(reportGrid, "n", "Note", 170);
             Put(t, reportGrid, true);
-            Put(t, Line(MakeButton("Open results workbook", (s, a) => Open(report.File), true), MakeButton("Open copies folder", (s, a) => Open(report.Folder)), MakeButton("New job", (s, a) => { resultGrid.Rows.Clear(); job.Example = null; newValueBox.Text = ""; identityLabel.Text = "No cell selected yet."; ShowStep(1); })));
+            Put(t, Line(MakeButton("Open results workbook", (s, a) => { try { excel.OpenWorkbook(report.File); } catch (Exception x) { Notify(x.Message); } }, true), MakeButton("Open copies folder", (s, a) => Open(report.Folder)), MakeButton("New job", (s, a) => { resultGrid.Rows.Clear(); job.Example = null; newValueBox.Text = ""; identityLabel.Text = "No cell selected yet."; ShowStep(1); })));
         }
         void Open(string y) { try { Process.Start(new ProcessStartInfo(y) { UseShellExecute = true }); } catch (Exception e) { Notify(e.Message); } }
         static string Display(object v) { return v == null ? "" : v is double ? Util.Fmt(Math.Round((double)v, 4)) : v.ToString(); }

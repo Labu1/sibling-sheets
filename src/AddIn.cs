@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Sibling Sheets"), AssemblyVersion("0.1.0.0"), ComVisible(false)]
+[assembly: AssemblyTitle("Sibling Sheets"), AssemblyVersion("0.1.1.0"), ComVisible(false)]
 
 namespace SiblingSheets
 {
@@ -43,6 +43,12 @@ namespace SiblingSheets
             catch (COMException) { throw new InvalidOperationException("Excel is not responding right now. If you are editing a cell, press Enter or Esc and try again."); }
         }
         public ICalculator Calculator() { return new FilteredExcel(); }
+        // Opens in the running Excel; the .xlsx file type may belong to another program
+        public void OpenWorkbook(string path)
+        {
+            try { dynamic x = app; x.Workbooks.Open(path); }
+            catch (COMException) { throw new InvalidOperationException("Excel could not open the file. If you are editing a cell, press Enter or Esc and try again."); }
+        }
         public void CleanUp() { try { if (tempFile != null) File.Delete(tempFile); } catch { } }
 
         class FilteredExcel : ICalculator
