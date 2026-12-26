@@ -1,0 +1,40 @@
+name: Windows tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install openpyxl
+      - run: python tests/generate.py
+      - name: Build and run tests
+        run: dotnet run -c Release --project tests/Tests.csproj -- tests/data
+      - name: Build package
+        shell: pwsh
+        run: |
+          $p = 'out/Sibling Sheets'
+          New-Item -ItemType Directory -Force "$p/app" | Out-Null
+          Copy-Item installer/*.bat, installer/README.txt, LICENSE $p
+          Copy-Item installer/install.ps1, src/bin/Release/net472/SiblingSheets.dll "$p/app"
+          Copy-Item samples "$p/Samples" -Recurse
+      - name: Install and uninstall on Windows (without Excel)
+        shell: powershell
+        run: |
+          & 'out/Sibling Sheets/app/install.ps1' -SkipExcelCheck
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & 'out/Sibling Sheets/app/install.ps1' -Uninstall
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path 'HKCU:\Software\Microsoft\Office\Excel\Addins\SiblingSheets.AddIn') { throw 'Uninstall left the add-in registered' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sibling-Sheets
+          path: out
